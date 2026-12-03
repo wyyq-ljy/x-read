@@ -287,6 +287,22 @@ responses: {
 };
 }
 
+// Browser help only. Text readers (including */*) keep the original response.
+const BROWSER_HELP = "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"theme-color\" content=\"#0a0a0c\"><title>xread · Made by Yong</title><meta name=\"description\" content=\"读取公开 X 帖子与长文。只读，无需登录；支持纯文本、JSON 和 MCP。\"><style>:root{color-scheme:dark;--bg:#0a0a0c;--panel:#141417;--line:#26262b;--text:#f4f4f5;--muted:#a1a1aa;--accent:#f5a623}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.75 Inter,-apple-system,BlinkMacSystemFont,\"Segoe UI\",\"PingFang SC\",\"Microsoft YaHei\",sans-serif}a{color:var(--accent);text-underline-offset:3px}header,main,footer{max-width:920px;margin:auto;padding:24px}header{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid var(--line);flex-wrap:wrap}.brand{font-weight:800;letter-spacing:-.03em;font-size:19px;color:var(--text);text-decoration:none}.brand b{color:var(--accent)}.muted{color:var(--muted);font-size:13px}.kicker{font-size:11px;letter-spacing:.12em;font-weight:700;color:var(--accent)}h1{font-size:clamp(32px,6vw,50px);line-height:1.2;letter-spacing:-.03em;margin:16px 0}main{padding-top:56px;padding-bottom:64px}.lead{color:var(--muted);max-width:650px;margin:10px 0 24px}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:22px;margin-top:18px;min-width:0}label{display:block;font-size:14px;font-weight:700;margin-bottom:9px}.row{display:flex;gap:10px}input{flex:1;min-width:0;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font:inherit}button{font:inherit;font-weight:700;background:var(--accent);color:var(--bg);border:0;border-radius:8px;padding:10px 18px;cursor:pointer;white-space:nowrap}a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}h2{font-size:18px;letter-spacing:-.02em;margin:0 0 12px}dl{display:grid;grid-template-columns:110px 1fr;gap:8px;margin:0}dt{font-weight:700}dd{margin:0;color:var(--muted);overflow-wrap:anywhere}code{font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--accent);overflow-wrap:anywhere}footer{border-top:1px solid var(--line);color:var(--muted);font-size:13px}@media(max-width:550px){header,main,footer{padding:18px}main{padding-top:38px;padding-bottom:40px}.row{flex-direction:column}.card{padding:16px}dl{grid-template-columns:1fr}dd{margin-bottom:8px}}</style></head><body><header><a class=\"brand\" href=\"/\">xread · Made by <b>Yong</b></a><a class=\"muted\" href=\"https://madebyyong.com/\">More by Yong</a></header><main><p class=\"kicker\">READ-ONLY · PUBLIC POSTS</p><h1>读取 X 公开帖子与长文</h1><p class=\"lead\">粘贴公开帖子链接，以纯文本读取正文与可用的互动数据。无需登录，也不会代替你发布内容；上游只返回预览时会如实标明。</p><section class=\"card\"><form action=\"/\" method=\"get\"><label for=\"url\">X 帖子链接</label><div class=\"row\"><input id=\"url\" name=\"url\" type=\"url\" required placeholder=\"https://x.com/username/status/123…\" autocomplete=\"off\"><button type=\"submit\">读取正文</button></div></form><p class=\"muted\">示例格式：<a href=\"/?u=jack&amp;id=20\">/?u=jack&amp;id=20</a>（是否可读取取决于公开接口）</p></section><section class=\"card\"><h2>机器接口</h2><dl><dt>纯文本</dt><dd><code>GET /?url=&lt;X 帖子链接&gt;</code></dd><dt>JSON API</dt><dd><code>GET /api/read?url=&lt;X 帖子链接&gt;</code></dd><dt>MCP</dt><dd><code>POST /mcp</code> · ChatGPT 连接器</dd><dt>OpenAPI</dt><dd><a href=\"/openapi.json\"><code>GET /openapi.json</code></a></dd></dl></section><p class=\"muted\">仅转发公开接口数据。帖子可能删除、限制访问或只提供预览；互动数据为获取时点值。</p></main><footer><a href=\"https://madebyyong.com/\">Made by Yong</a> · Independent tools · <a href=\"https://madebyyong.com/privacy\">Privacy</a></footer></body></html>";
+function prefersHtml(request) {
+  const accept = request.headers.get('accept') || '';
+  let html=0, plain=0;
+  for (const token of accept.split(',')) {
+    const [type,...params]=token.trim().toLowerCase().split(';');
+    const qParam=params.find(p=>p.trim().startsWith('q='));
+    const q=qParam?Number(qParam.trim().slice(2)):1;
+    if(!Number.isFinite(q)||q<=0||q>1) continue;
+    if(type.trim()==='text/html')html=Math.max(html,q);
+    if(type.trim()==='text/plain')plain=Math.max(plain,q);
+  }
+  return html>0&&html>plain;
+}
+
 // ---------------- Routes ----------------
 export default {
 async fetch(request) {
@@ -329,6 +345,8 @@ const help = [
 ].join('\n');
 const text = (body, status) => new Response(body, { status: status || 200, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=300'}});
 const hasParams = url.searchParams.has('url') || url.searchParams.has('u') || url.searchParams.has('id');
+if (request.method === 'GET' && !hasParams && prefersHtml(request)) return new Response(BROWSER_HELP, {headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','vary':'Accept','x-content-type-options':'nosniff'}});
+if (request.method === 'GET' && !hasParams) return new Response(help,{headers:{'content-type':'text/plain; charset=utf-8','cache-control':'public, max-age=300','vary':'Accept'}});
 const ref = parseRef(url.searchParams.get('url'), url.searchParams.get('u'), url.searchParams.get('id'));
 if (!ref) return text(help, hasParams? 400: 200);
 if (rateLimited(request)) return text('请求过于频繁，请稍后再试。', 429);
