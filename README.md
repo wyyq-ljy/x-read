@@ -1,27 +1,47 @@
-# xread
+# x-read
 
-X 公开帖子只读中继（Cloudflare Pages + `_worker.js`）。服务端抓 `api.fxtwitter.com`（无长文时转 `api.vxtwitter.com` 预览兜底），只读公开数据，不登录、不带 Cookie。
+A read-only relay for public X (Twitter) posts, built as a Cloudflare Pages Worker (`_worker.js`). It fetches public post data from `api.fxtwitter.com` (falling back to an `api.vxtwitter.com` preview when no long-form article exists). Public data only: no login, no cookies, no account session.
 
-## 接口
+Live instance: https://xread.madebyyong.com
 
-| 方式 | 地址 | 说明 |
+## Endpoints
+
+| Method | Path | Description |
 |---|---|---|
-| 纯文本 | `GET /?url=<X帖子链接>` 或 `/?u=<用户名>&id=<帖子ID>` | 人或普通抓取器直接打开即读全文 |
-| JSON API | `GET /api/read?url=<X帖子链接>` | 结构化返回：作者/数据/标题/段落（含类型）/全文 |
-| MCP | `POST /mcp` | 无状态 MCP（JSON-RPC over Streamable HTTP），工具：`read_x_post`、`search`、`fetch`（均只读标注） |
-| OpenAPI | `GET /openapi.json` | 供 Custom GPT Actions 导入的模式（备选路径） |
+| GET | `/?url=<X post URL>` or `/?u=<username>&id=<post ID>` | Plain-text full post/article, readable by humans and simple fetchers |
+| GET | `/api/read?url=<X post URL>` | Structured JSON: author, stats, title, typed paragraphs, full text |
+| POST | `/mcp` | Stateless MCP server (JSON-RPC over Streamable HTTP). Tools: `read_x_post`, `search`, `fetch` (all annotated read-only) |
+| GET | `/openapi.json` | OpenAPI schema for Custom GPT Actions (fallback path) |
 
-安全：服务端只请求由「用户名/帖子 ID」拼出的镜像接口地址，绝不抓取调用方传入的任意 URL（不是开放代理）；帖子结果经 Cache API 缓存 600 秒；`/api/read` 与 `/mcp` 有每 IP 限流（120 次 / 10 分钟，隔离级尽力而为）。
+## Safety properties
 
-## 在 ChatGPT 里使用（推荐：MCP 连接器，日常对话可用）
+- The server only requests mirror-API URLs it builds itself from a validated username + post ID. It never fetches arbitrary caller-supplied URLs, so it is not an open proxy.
+- Post results are cached with the Cache API for 600 seconds.
+- `/api/read` and `/mcp` are rate-limited per IP (120 requests / 10 minutes, best-effort per isolate).
+- Only public posts are readable. Private, deleted, or login-gated content returns an error.
 
-1. ChatGPT 网页版 → 设置 → 「安全与登录」→ 开启 **Developer mode（开发者模式）**（Plus/Pro 等付费 plan 才有；部分账号默认已开）。
-2. 打开 chatgpt.com/plugins → 点 **+（Add）** → **Create MCP App**。
-3. 名称填 `X Read`；Connection 选 Server URL，填 `https://xread.madebyyong.com/mcp`；**Authentication 选 No Authentication**；创建。
-4. 任意普通对话里，点输入框 **+ 菜单 → Developer mode → 勾选 X Read**，之后把 X 帖子链接发给它即可读全文并分析/写评论。
+## Use it from ChatGPT (MCP connector)
 
-备选（Custom GPT Actions）：新建一个 Custom GPT，在 Actions 里导入 `https://xread.madebyyong.com/openapi.json`（Authentication: None）——缺点是只能在那个 GPT 里用。
+1. ChatGPT on the web → Settings → Security & login → enable **Developer mode** (paid plans).
+2. Open chatgpt.com/plugins → **+ (Add)** → **Create MCP App**.
+3. Name: `X Read`. Connection: Server URL `https://xread.madebyyong.com/mcp`. Authentication: **No Authentication**. Create it.
+4. In any normal chat, open the **+ menu → Developer mode → enable X Read**, then paste an X post link and ask for a summary or analysis.
 
-## 部署
+Fallback (Custom GPT Actions): create a Custom GPT and import `https://xread.madebyyong.com/openapi.json` as an Action with Authentication: None. That only works inside that GPT.
 
-GitHub 仓库 `wyyq-ljy/x-read`，Cloudflare Pages 项目 `x-read`（Git 集成，push 到 main 自动部署），自定义域 `xread.madebyyong.com`。
+## Self-hosting
+
+1. Fork or clone this repo.
+2. Create a Cloudflare Pages project connected to your fork (production branch `main`, no build command, output directory `/`).
+3. Deploy. Optionally attach a custom domain.
+4. No secrets or environment variables are required.
+
+## How it works
+
+`_worker.js` validates the username/post ID from the request, builds the FxTwitter API URL server-side, normalizes the response into typed paragraphs (text, headings, media), and serves it as plain text, JSON, MCP tool results, or an OpenAPI-described endpoint. Long X Articles are returned in full when the upstream provides them; otherwise the VxTwitter preview is used and the response is marked partial.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
+
+Built by [Made by Yong](https://madebyyong.com).
